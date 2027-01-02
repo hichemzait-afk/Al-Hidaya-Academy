@@ -48,6 +48,7 @@ class ThreadOut(Schema):
     preview: str
     message_count: int
     unread: bool
+    archived: bool = False  # by you; a new message brings it back
 
 
 class MessageOut(Schema):
@@ -128,6 +129,10 @@ class SubstituteIn(Schema):
 
 class Switch(Schema):
     on: bool
+
+
+class OldConversationsOut(Schema):
+    count: int
 
 
 class NewsletterIn(Schema):

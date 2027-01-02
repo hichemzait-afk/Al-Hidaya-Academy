@@ -55,6 +55,8 @@ class ThreadRead(Base):
     thread_id: Mapped[int] = mapped_column(ForeignKey("message_threads.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     last_message_id: Mapped[int] = mapped_column(BigInteger)
+    # Archived by this person up to this message. A newer one brings the conversation back.
+    archived_to: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class StaffPost(Base):

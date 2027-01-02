@@ -4898,3 +4898,12 @@ button.glance__card:hover,
 .no-class[open] {
   flex-basis: 100%;
 }
+
+.old-conversations {
+  margin-top: var(--space-8);
+}
+
+.old-conversations .inline-form {
+  align-items: flex-end;
+  margin-bottom: var(--space-4);
+}

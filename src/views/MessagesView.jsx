@@ -1,11 +1,11 @@
 // Conversations. Parents write to their children's teachers or ask the school a question; the
 // Principal answers school questions and can follow every teacher conversation and response time.
 import { useCallback, useState } from "react";
-import { ChevronLeft, Clock, Lightbulb, MessageCircle, PenLine, Send } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronLeft, Clock, Lightbulb, MessageCircle, PenLine, Send } from "lucide-react";
 import { messagesApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
 import StaffRoom from "../components/StaffRoom";
-import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
+import { ActionButton, ConfirmStrip, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
 import { ROLE_LABELS } from "../auth/context";
@@ -81,7 +81,7 @@ export default function MessagesView({ notify, navigate, onChanged, params, aler
         </div>
       )}
       {tab === "room" && <StaffRoom notify={notify} onRead={onChanged} />}
-      {tab === "teachers" && <Oversight onOpen={setOpen} />}
+      {tab === "teachers" && <Oversight onOpen={setOpen} notify={notify} />}
       {(tab === "mine" || tab === "feedback") && <MyThreads key={tab} onOpen={setOpen} feedbackOnly={tab === "feedback"} />}
     </div>
   );
@@ -92,18 +92,89 @@ const FEEDBACK = "Feedback: ";
 const TOPICS = ["Classes and teaching", "Communication", "Tuition and payments", "This app", "Something else"];
 
 function MyThreads({ onOpen, feedbackOnly }) {
+  const [showArchived, setShowArchived] = useState(false);
   const threads = useResource(messagesApi.threads, { interval: 15000 });
   if (threads.loading) return <LoadingState label="Loading messages…" />;
   if (!threads.data) return <ErrorState error={threads.error} onRetry={threads.reload} />;
-  const shown = feedbackOnly ? threads.data.filter((t) => t.subject.startsWith(FEEDBACK)) : threads.data;
-  if (shown.length === 0) {
+  const all = feedbackOnly ? threads.data.filter((t) => t.subject.startsWith(FEEDBACK)) : threads.data;
+  const archived = all.filter((t) => t.archived);
+  const shown = all.filter((t) => !t.archived);
+  if (all.length === 0) {
     return (
       <EmptyState icon={feedbackOnly ? Lightbulb : MessageCircle} title={feedbackOnly ? "No feedback yet" : "No messages yet"}>
         {feedbackOnly ? "What parents send with the Give feedback button appears here." : "Start one with the New message button."}
       </EmptyState>
     );
   }
-  return <ThreadList threads={shown} onOpen={onOpen} />;
+  return (
+    <>
+      {shown.length > 0 ? <ThreadList threads={shown} onOpen={onOpen} /> : <p className="muted">Nothing here now. The rest is archived.</p>}
+      {archived.length > 0 && (
+        <div className="section-gap">
+          <button type="button" className="btn btn--link" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? "Hide archived" : `Show archived (${archived.length})`}
+          </button>
+          {showArchived && (
+            <div className="section-gap--sm">
+              <ThreadList threads={archived} onOpen={onOpen} />
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// The Principal tidies up. At least a school year of messages is always kept.
+function OldConversations({ notify, onDeleted }) {
+  const [months, setMonths] = useState(12);
+  const [sure, setSure] = useState(false);
+  const old = useResource(
+    useCallback(() => messagesApi.oldCount(months), [months]),
+    { interval: 0 }
+  );
+  const { run, busy } = useAction(notify);
+  const count = old.data?.count;
+  const what = `${plural(count ?? 0, "conversation")} without a new message for ${months} months`;
+  return (
+    <section className="panel old-conversations" aria-labelledby="old-title">
+      <h2 id="old-title" className="panel__title">
+        Delete old conversations
+      </h2>
+      <p className="panel__subtitle">With parents, teachers and you, feedback included. Nothing from the last 12 months can be deleted.</p>
+      <div className="inline-form section-gap--sm">
+        <Field label="No new message for">
+          <select className="input" value={months} onChange={(e) => (setSure(false), setMonths(Number(e.target.value)))}>
+            <option value={12}>12 months</option>
+            <option value={24}>2 years</option>
+            <option value={36}>3 years</option>
+          </select>
+        </Field>
+        <button type="button" className="btn btn--danger-ghost" disabled={!count} onClick={() => setSure(true)}>
+          {count === undefined ? "Counting…" : count === 0 ? "None that old" : `Delete ${plural(count, "conversation")}`}
+        </button>
+      </div>
+      {sure && count > 0 && (
+        <ConfirmStrip
+          title={`Delete ${what}?`}
+          body="They disappear for everyone in them, and teachers' response times no longer count them. This can't be undone."
+          confirmLabel="Delete for good"
+          busy={busy === "old"}
+          onCancel={() => setSure(false)}
+          onConfirm={() =>
+            run("old", () => messagesApi.deleteOld(months), {
+              success: (r) => `${plural(r.removed, "conversation")} deleted.`,
+              after: () => {
+                setSure(false);
+                old.reload();
+                onDeleted();
+              },
+            })
+          }
+        />
+      )}
+    </section>
+  );
 }
 
 function ThreadList({ threads, onOpen }) {
@@ -135,7 +206,7 @@ function ThreadList({ threads, onOpen }) {
 
 const COLLEAGUES = "between colleagues";
 
-function Oversight({ onOpen }) {
+function Oversight({ onOpen, notify }) {
   const all = useResource(messagesApi.oversight, { interval: 30000 });
   const [teacher, setTeacher] = useState("");
   if (all.loading) return <LoadingState label="Loading conversations…" />;
@@ -143,9 +214,12 @@ function Oversight({ onOpen }) {
   const { teachers, threads } = all.data;
   if (threads.length === 0) {
     return (
-      <EmptyState icon={MessageCircle} title="No conversations yet">
-        Messages between parents and teachers, and between teachers, appear here.
-      </EmptyState>
+      <>
+        <EmptyState icon={MessageCircle} title="No conversations yet">
+          Messages between parents and teachers, and between teachers, appear here.
+        </EmptyState>
+        <OldConversations notify={notify} onDeleted={all.reload} />
+      </>
     );
   }
   return (
@@ -189,6 +263,7 @@ function Oversight({ onOpen }) {
         </select>
       </Field>
       <ThreadList threads={threads.filter((t) => !teacher || (teacher === COLLEAGUES ? t.kind === "colleague" : t.kind !== "colleague" && t.to === teacher))} onOpen={onOpen} />
+      <OldConversations notify={notify} onDeleted={all.reload} />
     </>
   );
 }
@@ -218,7 +293,22 @@ function Thread({ id, notify, onBack, onRead }) {
   return (
     <div className="page">
       <BackButton onClick={onBack} />
-      <PageHeader title={t.subject} description={colleagues ? undefined : `${t.starter.name} to ${t.to}`} />
+      <PageHeader
+        title={t.subject}
+        description={colleagues ? undefined : `${t.starter.name} to ${t.to}`}
+        actions={
+          t.can_reply && (
+            <ActionButton
+              className="btn btn--ghost btn--sm"
+              busy={busy === "archive"}
+              onClick={() => run("archive", () => messagesApi.archive(id, !t.archived), { success: t.archived ? "Back in your list." : "Archived. It comes back if someone writes again.", after: onBack })}
+            >
+              {t.archived ? <ArchiveRestore size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />}
+              {t.archived ? "Move back to my messages" : "Archive"}
+            </ActionButton>
+          )
+        }
+      />
       <section className="panel" aria-label="Conversation">
         {colleagues && t.can_reply && <p className="notice">Only you, {t.subject} and the Principal can read this conversation.</p>}
         <ol className="bubbles">

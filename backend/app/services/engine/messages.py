@@ -4,9 +4,10 @@ A teacher conversation belongs to the person who started it and the teacher; the
 it but isn't part of it. Two colleagues have one conversation, which keeps going, and the Principal can
 read it too. A school question belongs to its sender and whoever is Principal."""
 
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core import clock
@@ -123,6 +124,36 @@ async def settle(tx: EngineTx, actor: Actor, thread_id: int) -> None:
         .values(settled=True)
     )
     tx.audit(actor, "message.settled", "thread", thread_id)
+
+
+async def archive(tx: EngineTx, actor: Actor, thread_id: int, on: bool) -> None:
+    """Out of this person's own list until someone writes again. Nobody else notices."""
+    t = (await tx.session.execute(select(threads_t).where(threads_t.c.id == thread_id))).mappings().first()
+    if t is None or not is_participant(t, actor.id, actor.role):
+        raise not_found("Conversation")
+    last = await tx.session.scalar(select(func.max(messages_t.c.id)).where(messages_t.c.thread_id == thread_id))
+    await mark_read(tx.session, thread_id, actor.id, last)
+    r = thread_reads_t.c
+    await tx.session.execute(
+        update(thread_reads_t)
+        .where(r.thread_id == thread_id, r.user_id == actor.id)
+        .values(archived_to=last if on else None)
+    )
+
+
+def quiet_since(months: int) -> datetime:
+    """Conversations whose last message is older than this are old."""
+    now = clock.school_now()
+    years, month = divmod(now.year * 12 + now.month - 1 - months, 12)
+    return now.replace(year=years, month=month + 1, day=min(now.day, 28))
+
+
+async def delete_old(tx: EngineTx, actor: Actor, months: int) -> int:
+    """Whole conversations, for everyone in them, without a message for that many months."""
+    old = threads_t.c.last_message_at < quiet_since(months)
+    removed = (await tx.session.execute(delete(threads_t).where(old))).rowcount
+    tx.audit(actor, "message.old_deleted", "thread", None, months=months, removed=removed)
+    return removed
 
 
 def is_participant(thread: Any, user_id: int, role: Role) -> bool:

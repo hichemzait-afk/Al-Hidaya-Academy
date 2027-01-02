@@ -154,7 +154,10 @@ export const messagesApi = {
   start: (fields) => post("/messages", fields),
   reply: (id, body) => post(`/messages/${id}/replies`, { body }),
   settle: (id) => post(`/messages/${id}/settle`), // no answer needed
+  archive: (id, on) => put(`/messages/${id}/archive`, { on }), // in your own list only
   oversight: () => request("/messages/oversight"),
+  oldCount: (months) => request("/messages/old", { query: { months } }),
+  deleteOld: (months) => request("/messages/old", { method: "DELETE", query: { months } }),
 };
 
 // For teachers, management and the Principal.

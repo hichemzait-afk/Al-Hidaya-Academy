@@ -9,7 +9,7 @@ from app.core import clock
 from app.models import User, classes_t, messages_t, thread_reads_t, threads_t, users_t
 from app.models.enums import ADMIN_ROLES, CAN_TEACH_ROLES, Role, ThreadKind
 from app.models.user import teacher_label
-from app.services.engine.messages import COLLEAGUES, is_participant, mark_read, teachers_of_family
+from app.services.engine.messages import COLLEAGUES, is_participant, mark_read, quiet_since, teachers_of_family
 
 
 async def recipients(session: AsyncSession, user: User) -> list[dict]:
@@ -110,11 +110,14 @@ async def _load(session: AsyncSession, *where: Any) -> list[dict]:
     return threads
 
 
-async def _read_marks(session: AsyncSession, user_id: int) -> dict[int, int]:
-    rows = await session.execute(
-        select(thread_reads_t.c.thread_id, thread_reads_t.c.last_message_id).where(thread_reads_t.c.user_id == user_id)
-    )
-    return dict(rows.all())
+async def _read_marks(session: AsyncSession, user_id: int) -> dict[int, Any]:
+    rows = await session.execute(select(thread_reads_t).where(thread_reads_t.c.user_id == user_id))
+    return {r.thread_id: r for r in rows}
+
+
+async def old_count(session: AsyncSession, months: int) -> int:
+    stmt = select(func.count()).select_from(threads_t).where(threads_t.c.last_message_at < quiet_since(months))
+    return await session.scalar(stmt) or 0
 
 
 def _subject(t: dict, user_id: int | None) -> str:
@@ -138,7 +141,12 @@ def _summary(t: dict, read_to: int, user_id: int | None = None) -> dict:
 
 async def my_threads(session: AsyncSession, user: User) -> list[dict]:
     read = await _read_marks(session, user.id)
-    return [_summary(t, read.get(t["id"], 0), user.id) for t in await _load(session, _mine(user))]
+    out = []
+    for t in await _load(session, _mine(user)):
+        mark, last = read.get(t["id"]), t["messages"][-1].id
+        archived = mark is not None and (mark.archived_to or 0) >= last
+        out.append({**_summary(t, mark.last_message_id if mark else 0, user.id), "archived": archived})
+    return out
 
 
 async def unread_count(session: AsyncSession, user: User) -> int:
@@ -160,6 +168,7 @@ async def open_thread(session: AsyncSession, user: User, thread_id: int) -> dict
         return None
     t = found[0]
     participant = is_participant(t, user.id, user.role)
+    mark = (await _read_marks(session, user.id)).get(thread_id)
     if not participant and user.role != Role.PRINCIPAL:
         return None
     if participant:
@@ -175,6 +184,7 @@ async def open_thread(session: AsyncSession, user: User, thread_id: int) -> dict
     }
     return {
         **_summary(t, t["messages"][-1].id, user.id),
+        "archived": bool(mark and (mark.archived_to or 0) >= t["messages"][-1].id),
         "can_reply": participant,
         "can_settle": participant and t["starter_id"] != user.id and t["waiting_since"] is not None,
         "messages": [

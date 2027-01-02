@@ -26,6 +26,7 @@ from app.schemas.communication import (
     GuideOut,
     NewsletterCopy,
     NewsletterIn,
+    OldConversationsOut,
     OversightOut,
     RecipientOut,
     RemovedOut,
@@ -49,6 +50,7 @@ from app.services.queries.school import removal_requests
 
 router = APIRouter(tags=["communication"])
 ASKED_SHOWN = 100
+Months = Annotated[int, Query(ge=12, le=120)]
 
 # ---------------------------------------------------------------- messages
 
@@ -75,6 +77,18 @@ async def message_oversight(user: PrincipalUser, session: SessionDep) -> Oversig
     return OversightOut.model_validate(await messages.oversight(session))
 
 
+@router.get("/messages/old")
+async def count_old_conversations(user: PrincipalUser, session: SessionDep, months: Months = 12) -> OldConversationsOut:
+    return OldConversationsOut(count=await messages.old_count(session, months))
+
+
+@router.delete("/messages/old")
+async def delete_old_conversations(user: PrincipalUser, months: Months) -> RemovedOut:
+    """For everyone in them. Never anything from the last 12 months."""
+    async with engine_tx() as tx:
+        return RemovedOut(removed=await engine.delete_old(tx, actor(user), months))
+
+
 @router.get("/messages/{thread_id}")
 async def open_thread(thread_id: int, user: CurrentUser, session: SessionDep) -> ThreadDetailOut:
     thread = await messages.open_thread(session, user, thread_id)
@@ -87,6 +101,12 @@ async def open_thread(thread_id: int, user: CurrentUser, session: SessionDep) ->
 async def reply(thread_id: int, body: ReplyIn, user: CurrentUser) -> None:
     async with engine_tx() as tx:
         await engine.reply(tx, actor(user), thread_id, body.body)
+
+
+@router.put("/messages/{thread_id}/archive", status_code=status.HTTP_204_NO_CONTENT)
+async def archive(thread_id: int, body: Switch, user: CurrentUser) -> None:
+    async with engine_tx() as tx:
+        await engine.archive(tx, actor(user), thread_id, body.on)
 
 
 @router.post("/messages/{thread_id}/settle", status_code=status.HTTP_204_NO_CONTENT)

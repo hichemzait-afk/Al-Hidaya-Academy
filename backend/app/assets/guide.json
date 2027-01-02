@@ -1139,6 +1139,41 @@
    "tip": null
   },
   {
+   "id": "archive",
+   "roles": [
+    "family",
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Your account",
+   "title": "Put away an old conversation",
+   "words": "archive old messages conversation hide delete clean remove tidy list",
+   "page": "messages?show=mine",
+   "steps": [
+    "Open Messages, and press the conversation.",
+    "Press Archive. It leaves your list, and comes back if someone writes again.",
+    "Show archived, under your list, has them all."
+   ],
+   "tip": "Only your own list changes. The other person still sees the conversation."
+  },
+  {
+   "id": "delete-old",
+   "roles": [
+    "principal"
+   ],
+   "section": "Communication",
+   "title": "Delete old conversations",
+   "words": "delete old messages conversations clean remove year tidy erase",
+   "page": "messages?show=teachers",
+   "steps": [
+    "Open Messages, then Teachers' conversations, and go down to Delete old conversations.",
+    "Choose how long nobody has written, 12 months or more.",
+    "Press Delete, and confirm. They disappear for everyone."
+   ],
+   "tip": "This can't be undone. Messages from the last 12 months are always kept."
+  },
+  {
    "id": "remove-child",
    "roles": [
     "principal"

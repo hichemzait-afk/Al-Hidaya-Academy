@@ -44,6 +44,8 @@ F, T, M, P = Role.FAMILY, Role.TEACHER, Role.MANAGEMENT, Role.PRINCIPAL
         (T, "how do I use the staff room", "staff-room"),
         (T, "I need a substitute for Sunday", "substitute"),
         (T, "how do I write to another teacher", "write-colleague"),
+        (F, "how do I archive a message", "archive"),
+        (P, "delete old messages", "delete-old"),
         (P, "delete a child for good", "remove-child"),
         (P, "remove a student from a class", "add-student"),
         (P, "how many students do we have", "total-students"),

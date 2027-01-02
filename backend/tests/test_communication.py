@@ -253,3 +253,45 @@ async def test_people_can_be_found_by_a_childs_name_with_classes_and_teachers(ap
     assert [(s["student_id"], s["class_ids"]) for s in everyone] == [(kid, [cls])]
     async with await f.login(app, await f.create_user(Role.TEACHER)) as c:
         assert (await c.get(f"{V1}/attendance/students")).json() == []
+
+
+async def test_archiving_hides_it_from_your_own_list_until_someone_writes(app):
+    teacher, _, fam, _ = await taught_family()
+    async with await f.login(app, fam) as p, await f.login(app, teacher) as t:
+        thread = (await start(p, teacher)).json()["id"]
+
+        async def archived(c):
+            return (await c.get(f"{V1}/messages")).json()[0]["archived"]
+
+        url = f"{V1}/messages/{thread}"
+        assert (await t.put(f"{url}/archive", json={"on": True})).status_code == 204
+        assert (await archived(t), await archived(p), await unread(t)) == (True, False, 0)
+        await t.put(f"{url}/archive", json={"on": False})
+        assert not await archived(t)
+        await t.put(f"{url}/archive", json={"on": True})
+        await p.post(f"{url}/replies", json={"body": "One more thing"})
+        assert not await archived(t) and await unread(t) == 1
+    for role in (Role.TEACHER, Role.PRINCIPAL):  # not theirs
+        async with await f.login(app, await f.create_user(role)) as c:
+            assert (await c.put(f"{url}/archive", json={"on": True})).status_code == 404
+
+
+async def test_the_principal_deletes_conversations_quiet_for_a_year(app, frozen_clock):
+    teacher, _, fam, _ = await taught_family()
+    principal = await f.create_user(Role.PRINCIPAL)
+    async with await f.login(app, fam) as p:
+        old = (await start(p, teacher)).json()["id"]
+        kept = (await start(p, teacher)).json()["id"]
+        frozen_clock.advance(hours=24 * 300)
+    async with await f.login(app, fam) as p:
+        await p.post(f"{V1}/messages/{kept}/replies", json={"body": "Still here"})
+    frozen_clock.advance(hours=24 * 70)
+    async with await f.login(app, principal) as c:
+        url = f"{V1}/messages/old"
+        assert (await c.get(url)).json() == {"count": 1}
+        assert (await c.delete(url)).status_code == 422  # never by accident
+        assert (await c.delete(url, params={"months": 6})).status_code == 422
+        assert (await c.get(url, params={"months": 24})).json() == {"count": 0}
+        assert (await c.delete(url, params={"months": 12})).json() == {"removed": 1}
+        assert (await c.get(f"{V1}/messages/{old}")).status_code == 404
+        assert len((await c.get(f"{V1}/messages/{kept}")).json()["messages"]) == 2
