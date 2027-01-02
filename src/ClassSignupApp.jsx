@@ -190,7 +190,7 @@ function AppShell() {
     );
   } else {
     const View = config.view;
-    content = <View key={route + (params.get("new") ?? "")} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
+    content = <View key={route + (params.get("new") ?? params.get("show") ?? "")} notify={notify} navigate={navigate} params={params} onChanged={onChanged} alerts={badges} />;
   }
 
   return (
@@ -222,7 +222,7 @@ const page = (route, label, icon, badge) => ({ route, label, icon, badge });
 function menuFor(user, badges) {
   const home = { label: "Home", icon: House, pages: [page("home", "Home", House)] };
   const schedule = page("schedule", "Schedule", CalendarRange);
-  const messages = page("messages", "Messages", MessageCircle, badges.messages);
+  const messages = page("messages", "Messages", MessageCircle, (badges.messages ?? 0) + (badges.staff_room ?? 0));
   const attendance = page("attendance", "Attendance", CalendarCheck);
   const progress = page("progress", "Progress", TrendingUp);
   const announcements = page("announcements", "Announcements", Megaphone);

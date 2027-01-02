@@ -265,10 +265,54 @@ def _pay_entered(p: dict[str, Any]) -> tuple[str, str]:
 
 def _new_message(p: dict[str, Any]) -> tuple[str, str]:
     return (
-        f"New message from {p['sender']}: {p['subject']}",
+        f"New message from {p['sender']}" + (f": {p['subject']}" if p["subject"] else ""),
         f"{p['sender']} wrote:\n\n{p['body']}\n\n"
-        f"Please answer in the app, not by email: {get_settings().app_base_url}/#/messages" + SIGNATURE,
+        f"Please answer in the app, not by email: {get_settings().app_base_url}/#/messages?show=mine" + SIGNATURE,
     )
+
+
+def _substitute_needed(p: dict[str, Any]) -> tuple[str, str]:
+    note = f"{p['sender']} wrote:\n\n{p['body']}\n\n" if p["body"] else ""
+    return (
+        f"Can you cover {p['class_name']} on {p['day']}?",
+        f"Assalamu alaikum {p['first_name']},\n\n"
+        f"{p['sender']} needs a substitute for {p['class_name']} on {p['day']}.\n\n{note}"
+        f"If you can help, press I can cover in the staff room: {get_settings().app_base_url}/#/messages?show=room\n\n"
+        "The first colleague to press it takes the class." + SIGNATURE,
+    )
+
+
+def _substitute_answer(p: dict[str, Any]) -> tuple[str, str]:
+    what = f"{p['class_name']} on {p['day']}"
+    if p["covered"]:
+        subject, text = f"{p['sender']} is covering your class", f"Good news: {p['sender']} is covering {what}."
+        text += " Please send them your lesson plan."
+    else:
+        subject = "Your class needs a substitute again"
+        text = f"{p['sender']} is no longer covering {what}. Your request is open again in the staff room."
+    return subject, f"Assalamu alaikum {p['first_name']},\n\n{text}" + SIGNATURE
+
+
+def _substitute_cancelled(p: dict[str, Any]) -> tuple[str, str]:
+    what = f"{p['class_name']} on {p['day']}"
+    return (
+        f"No substitute needed for {what}",
+        f"Assalamu alaikum {p['first_name']},\n\nThe request you answered was removed, so you don't need to "
+        f"cover {what}. Thank you for offering to help!" + SIGNATURE,
+    )
+
+
+def _staff_room_summary(p: dict[str, Any]) -> tuple[str, str]:
+    n = p["new"]
+    parts = [f"Assalamu alaikum {p['first_name']},", "New in the staff room today:"]
+    if n > len(p["posts"]):
+        parts[1] = f"The latest {len(p['posts'])} of {n} new messages in the staff room:"
+    for post in p["posts"]:
+        body = post["body"] if len(post["body"]) <= 400 else post["body"][:400].rstrip() + "…"
+        parts.append(f"{post['sender']}:\n{body}")
+    parts.append(f"Answer in the staff room: {get_settings().app_base_url}/#/messages?show=room")
+    parts.append("Don't want this email? You can turn it off in the staff room.")
+    return f"Staff room: {n} new {'message' if n == 1 else 'messages'}", "\n\n".join(parts) + SIGNATURE
 
 
 def _after_class(p: dict[str, Any]) -> tuple[str, str]:
@@ -344,6 +388,10 @@ TEMPLATES: dict[str, Callable[[dict[str, Any]], tuple[str, str]]] = {
     "newsletter_reminder": _newsletter_reminder,
     "after_class": _after_class,
     "miss_you": _miss_you,
+    "substitute_needed": _substitute_needed,
+    "substitute_answer": _substitute_answer,
+    "substitute_cancelled": _substitute_cancelled,
+    "staff_room_summary": _staff_room_summary,
 }
 
 

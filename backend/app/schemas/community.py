@@ -424,11 +424,19 @@ class TopicOut(Schema):
     waiting: int
 
 
+class NoClassOut(Schema):
+    id: int
+    name: str
+    parent: str
+    records: bool  # has attendance, stars, levels or comments
+    waiting: bool  # on a waitlist
+
+
 class FamiliesReportOut(Schema):
     parents: int
     not_signed_up: list[str]
     no_child: list[str]
-    no_class: list[str]
+    no_class: list[NoClassOut]
     no_account: list[str]
     feedback: list[TopicOut] | None  # the Principal only
 

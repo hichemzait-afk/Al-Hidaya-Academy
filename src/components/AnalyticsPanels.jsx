@@ -1,12 +1,12 @@
 // The panels of the Reports page that look closer: report cards, learning, attendance by class, tuition
 // ahead and families. Every count opens the names behind it.
 import { useState } from "react";
-import { reportsApi } from "../api/endpoints";
+import { childrenAdminApi, reportsApi } from "../api/endpoints";
 import { LEVELS, formatDay, periodLabel, plural, usd } from "../lib/domain";
 import { useAction } from "../lib/hooks";
 import DataTable from "./DataTable";
 import { classColumn } from "./classColumn";
-import { Field, Pill } from "./ui";
+import { ConfirmStrip, Field, Pill } from "./ui";
 
 export function Section({ title, subtitle, empty, tools, children }) {
   return (
@@ -256,7 +256,47 @@ export function TuitionAhead({ data }) {
   );
 }
 
-export function Families({ data }) {
+// Taken out of a class, a child stays on the parent's account. The Principal can remove one for good.
+function NoClass({ childrenList, notify, reload }) {
+  const [sure, setSure] = useState(null);
+  const { run, busy } = useAction(notify);
+  return (
+    <details className="names no-class">
+      <summary>{childrenList.length}</summary>
+      <p className="muted">They stay on their parent&apos;s account when they leave a class, ready to sign up again. They aren&apos;t counted in any class.</p>
+      <ul>
+        {childrenList.map((c) => (
+          <li key={c.id}>
+            <div className="no-class__row">
+              <span>
+                {c.name} <span className="muted">({c.parent})</span>
+                {c.waiting && <span className="muted">, on a waitlist</span>}
+              </span>
+              {notify && (
+                <button type="button" className="btn btn--link btn--sm" aria-label={`Remove ${c.name}`} onClick={() => setSure(c.id)}>
+                  Remove
+                </button>
+              )}
+            </div>
+            {sure === c.id && (
+              <ConfirmStrip
+                title={`Remove ${c.name} for good?`}
+                body={`${c.records ? "This child has attendance or progress records. They're deleted too, along with stars, comments and safety information." : "This child has no attendance or progress records."}${c.waiting ? " The place on the waitlist is lost." : ""} The parent's account and payments stay. This can't be undone.`}
+                confirmLabel="Remove for good"
+                busy={busy === `remove-${c.id}`}
+                onCancel={() => setSure(null)}
+                onConfirm={() => run(`remove-${c.id}`, () => childrenAdminApi.remove(c.id), { success: `${c.name} was removed.`, after: reload })}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+// `notify` is there for the Principal only, who may remove children.
+export function Families({ data, notify, reload }) {
   const groups = [
     ["Invited, but haven't signed up", data.not_signed_up],
     ["Signed up, but no child added", data.no_child],
@@ -270,7 +310,7 @@ export function Families({ data }) {
           {groups.map(([label, names]) => (
             <li key={label} className="rows__item">
               <div className="rows__main">{label}</div>
-              {names.length === 0 ? <Pill tone="success">None</Pill> : <Names names={names} label={String(names.length)} />}
+              {names.length === 0 ? <Pill tone="success">None</Pill> : names === data.no_class ? <NoClass childrenList={names} notify={notify} reload={reload} /> : <Names names={names} label={String(names.length)} />}
             </li>
           ))}
         </ul>

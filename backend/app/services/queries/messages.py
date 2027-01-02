@@ -9,13 +9,14 @@ from app.core import clock
 from app.models import User, classes_t, messages_t, thread_reads_t, threads_t, users_t
 from app.models.enums import ADMIN_ROLES, CAN_TEACH_ROLES, Role, ThreadKind
 from app.models.user import teacher_label
-from app.services.engine.messages import is_participant, mark_read, teachers_of_family
+from app.services.engine.messages import COLLEAGUES, is_participant, mark_read, teachers_of_family
 
 
 async def recipients(session: AsyncSession, user: User) -> list[dict]:
-    """Teachers this person may write to: every teacher for staff, their children's for a parent."""
+    """Who this person may write to: every teacher for staff, their children's for a parent. Teachers and
+    management can also write to each other, as colleagues."""
     names = (users_t.c.id, users_t.c.first_name, users_t.c.last_name, users_t.c.display_name)
-    stmt = (
+    everyone = (
         select(*names, func.string_agg(classes_t.c.name, ", ").label("classes"))
         .outerjoin(classes_t, classes_t.c.teacher_id == users_t.c.id)
         .where(users_t.c.is_active.is_(True), users_t.c.id != user.id)
@@ -23,15 +24,27 @@ async def recipients(session: AsyncSession, user: User) -> list[dict]:
         .order_by(users_t.c.first_name, users_t.c.last_name)
     )
     if user.role in ADMIN_ROLES:
-        stmt = stmt.where(
+        stmt = everyone.where(
             users_t.c.role.in_(CAN_TEACH_ROLES), or_(users_t.c.role == Role.TEACHER, classes_t.c.id.is_not(None))
         )
     else:
-        stmt = stmt.where(users_t.c.id.in_(teachers_of_family(user.id)))
-    return [
-        {"id": r.id, "label": teacher_label(r.first_name, r.last_name, r.display_name), "classes": r.classes or ""}
-        for r in await session.execute(stmt)
-    ]
+        stmt = everyone.where(users_t.c.id.in_(teachers_of_family(user.id)))
+
+    def listed(rows, kind: ThreadKind) -> list[dict]:
+        return [
+            {"id": r.id, "label": teacher_label(r.first_name, r.last_name, r.display_name), "classes": r.classes or ""}
+            | {"kind": kind}
+            for r in rows
+        ]
+
+    own = listed(await session.execute(stmt), ThreadKind.TEACHER)
+    if user.role not in COLLEAGUES:
+        return own
+    colleagues = listed(await session.execute(everyone.where(users_t.c.role.in_(COLLEAGUES))), ThreadKind.COLLEAGUE)
+    # Management reaches everyone as a colleague; a teacher with children here keeps writing to their teachers
+    # as a parent does.
+    parents_view = [] if user.role in ADMIN_ROLES else own
+    return parents_view + [c for c in colleagues if c["id"] not in {r["id"] for r in parents_view}]
 
 
 ANSWER_WITHIN = timedelta(days=2)
@@ -71,6 +84,7 @@ async def _load(session: AsyncSession, *where: Any) -> list[dict]:
             starter.c.first_name.label("s_first"),
             starter.c.last_name.label("s_last"),
             starter.c.role.label("s_role"),
+            starter.c.display_name.label("s_display"),
             teacher.c.first_name.label("t_first"),
             teacher.c.last_name.label("t_last"),
             teacher.c.display_name.label("t_display"),
@@ -90,7 +104,9 @@ async def _load(session: AsyncSession, *where: Any) -> list[dict]:
         t["messages"] = by_thread.get(t["id"], [])
         t["starter"] = {"name": f"{t['s_first']} {t['s_last']}", "role": t["s_role"]}
         t["to"] = teacher_label(t["t_first"], t["t_last"], t["t_display"]) if t["teacher_id"] else "The Principal"
-        t["waits"], t["waiting_since"] = response_times(t["messages"])
+        t["waits"], t["waiting_since"] = [], None  # nobody times colleagues
+        if t["kind"] != ThreadKind.COLLEAGUE:
+            t["waits"], t["waiting_since"] = response_times(t["messages"])
     return threads
 
 
@@ -101,10 +117,19 @@ async def _read_marks(session: AsyncSession, user_id: int) -> dict[int, int]:
     return dict(rows.all())
 
 
-def _summary(t: dict, read_to: int) -> dict:
+def _subject(t: dict, user_id: int | None) -> str:
+    """Conversations between colleagues have no subject: they're named after the other person."""
+    if t["kind"] != ThreadKind.COLLEAGUE:
+        return t["subject"]
+    starter = teacher_label(t["s_first"], t["s_last"], t["s_display"])
+    return {t["starter_id"]: t["to"], t["teacher_id"]: starter}.get(user_id, f"{starter} and {t['to']}")
+
+
+def _summary(t: dict, read_to: int, user_id: int | None = None) -> dict:
     last = t["messages"][-1]
     return {
-        **{k: t[k] for k in ("id", "kind", "subject", "starter", "to", "last_message_at", "waiting_since")},
+        "subject": _subject(t, user_id),
+        **{k: t[k] for k in ("id", "kind", "starter", "to", "last_message_at", "waiting_since")},
         "preview": last.body[:140],
         "message_count": len(t["messages"]),
         "unread": last.id > read_to,
@@ -113,7 +138,7 @@ def _summary(t: dict, read_to: int) -> dict:
 
 async def my_threads(session: AsyncSession, user: User) -> list[dict]:
     read = await _read_marks(session, user.id)
-    return [_summary(t, read.get(t["id"], 0)) for t in await _load(session, _mine(user))]
+    return [_summary(t, read.get(t["id"], 0), user.id) for t in await _load(session, _mine(user))]
 
 
 async def unread_count(session: AsyncSession, user: User) -> int:
@@ -149,7 +174,7 @@ async def open_thread(session: AsyncSession, user: User, thread_id: int) -> dict
         )
     }
     return {
-        **_summary(t, t["messages"][-1].id),
+        **_summary(t, t["messages"][-1].id, user.id),
         "can_reply": participant,
         "can_settle": participant and t["starter_id"] != user.id and t["waiting_since"] is not None,
         "messages": [
@@ -185,11 +210,13 @@ async def answered_in_time(session: AsyncSession, since: datetime) -> dict[int, 
 
 
 async def oversight(session: AsyncSession) -> dict:
-    """For the Principal: every teacher conversation, and how quickly each teacher answers."""
-    threads = await _load(session, threads_t.c.kind == ThreadKind.TEACHER)
+    """For the Principal: every teacher conversation, and how quickly each teacher answers parents."""
+    threads = await _load(session, threads_t.c.kind.in_((ThreadKind.TEACHER, ThreadKind.COLLEAGUE)))
     now = clock.utcnow()
     teachers: dict[int, dict] = {}
     for t in threads:
+        if t["kind"] == ThreadKind.COLLEAGUE:
+            continue
         s = teachers.setdefault(
             t["teacher_id"], {"id": t["teacher_id"], "label": t["to"], "conversations": 0, "waiting": [], "waits": []}
         )

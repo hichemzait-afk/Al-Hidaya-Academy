@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
@@ -18,9 +18,11 @@ from app.models import (
     messages_t,
     skill_entries_t,
     skills_t,
+    stars_t,
     students_t,
     threads_t,
     users_t,
+    waitlist_t,
 )
 from app.models.enums import ACTIVE_STATUSES, Role, TuitionPlan
 from app.services.engine.tuition import forecast
@@ -280,12 +282,31 @@ async def families(session: AsyncSession, *, with_feedback: bool) -> dict:
         "parents": (await session.execute(select(func.count()).where(*parents))).scalar_one(),
         "not_signed_up": await people(names.where(*parents, u.password_hash.is_(None))),
         "no_child": await people(names.where(*parents, u.password_hash.is_not(None), u.id.not_in(has_child))),
-        "no_class": await people(
-            children.join(users_t, and_(u.id == s.family_id, u.is_active.is_(True))).where(s.id.not_in(seat))
-        ),
+        "no_class": await _without_class(session),
         "no_account": await people(children.where(s.family_id.is_(None), s.id.in_(seat))),
         "feedback": await _feedback(session) if with_feedback else None,
     }
+
+
+async def _without_class(session: AsyncSession) -> list[dict]:
+    """Children on a parent's account who hold no seat: never signed up, or taken out of their class."""
+    u, s = users_t.c, students_t.c
+    seat = select(enrollments_t.c.student_id).where(enrollments_t.c.status.in_(ACTIVE_STATUSES))
+    records = [
+        select(t.c.student_id).where(t.c.student_id == s.id).exists()
+        for t in (attendance_t, stars_t, comments_t, skill_entries_t)
+    ]
+    stmt = (
+        select(s.id, s.first_name, s.last_name, u.email, or_(*records).label("records"))
+        .add_columns(select(waitlist_t.c.id).where(waitlist_t.c.student_id == s.id).exists().label("waiting"))
+        .join(users_t, and_(u.id == s.family_id, u.is_active.is_(True)))
+        .where(s.id.not_in(seat))
+        .order_by(func.lower(s.last_name), func.lower(s.first_name), s.id)
+    )
+    return [
+        {"id": r.id, "name": _name(r), "parent": r.email, "records": r.records, "waiting": r.waiting}
+        for r in await session.execute(stmt)
+    ]
 
 
 async def _feedback(session: AsyncSession) -> list[dict]:

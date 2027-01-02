@@ -34,7 +34,7 @@ export default function Insights({ notify }) {
 }
 
 // One number each; a card with names behind it opens the list.
-function StatCards({ notify, reload, data: { follow_up: followUp, followed_up: followedUp, latest_day: latest, missing_safety: missing, quarter_tuition: q } }) {
+function StatCards({ notify, reload, data: { follow_up: followUp, followed_up: followedUp, latest_day: latest, missing_safety: missing, quarter_tuition: q, students } }) {
   const [open, setOpen] = useState(null);
   const toggle = (key) => setOpen((o) => (o === key ? null : key));
   const change = latest?.usual != null ? latest.came - latest.usual : null;
@@ -42,6 +42,7 @@ function StatCards({ notify, reload, data: { follow_up: followUp, followed_up: f
   return (
     <section className="home-grid__wide" aria-label="At a glance">
       <div className="glance">
+        <Stat value={students.approved} label={`${students.approved === 1 ? "student" : "students"} in total${students.waiting > 0 ? `, and ${students.waiting} more waiting for approval` : ""}`} />
         <Stat value={followUp.length} label={followUp.length === 1 ? "child to follow up on" : "children to follow up on"} warn={followUp.length > 0} open={open === "follow"} onOpen={followUp.length + followedUp.length > 0 ? () => toggle("follow") : null} />
         {latest && <Stat value={`${latest.came} of ${latest.expected}`} label={`came on ${formatDay(latest.day, { month: "short", day: "numeric" })}${usual}`} />}
         {q && (

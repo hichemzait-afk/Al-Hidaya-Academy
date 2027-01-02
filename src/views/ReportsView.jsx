@@ -73,7 +73,7 @@ export default function ReportsView({ notify }) {
           </>
         )}
         {tab === "tuition" && <TuitionAhead data={more.data.tuition} />}
-        {tab === "families" && <Families data={more.data.families} />}
+        {tab === "families" && <Families data={more.data.families} notify={principal ? notify : null} reload={more.reload} />}
         {tab === "portal" && <PortalUse notify={notify} />}
         {tab === "teachers" && teachers && (
           <>

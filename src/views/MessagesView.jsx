@@ -4,16 +4,25 @@ import { useCallback, useState } from "react";
 import { ChevronLeft, Clock, Lightbulb, MessageCircle, PenLine, Send } from "lucide-react";
 import { messagesApi } from "../api/endpoints";
 import { isPrincipal, useAuth } from "../auth/context";
+import StaffRoom from "../components/StaffRoom";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Pill, Segmented } from "../components/ui";
 import { cx } from "../lib/cx";
 import { useAction, useResource } from "../lib/hooks";
 import { ROLE_LABELS } from "../auth/context";
 import { formatDateTime, formatHours, plural } from "../lib/domain";
 
-export default function MessagesView({ notify, navigate, onChanged, params }) {
+const TABS = ["room", "mine", "feedback", "teachers"];
+
+export default function MessagesView({ notify, navigate, onChanged, params, alerts }) {
   const { user } = useAuth();
   const principal = isPrincipal(user);
-  const [tab, setTab] = useState(params.get("show") === "teachers" ? "teachers" : "mine");
+  const staff = user.role !== "family";
+  // Staff start in the staff room, unless only a conversation has something new.
+  const [tab, setTab] = useState(() => {
+    if (!staff) return "mine";
+    if (TABS.includes(params.get("show"))) return params.get("show");
+    return alerts.messages > 0 && !alerts.staff_room ? "mine" : "room";
+  });
   const [open, setOpen] = useState(params.get("new") === "feedback" ? "feedback" : null); // thread id, "new" or "feedback"
   const back = () => {
     setOpen(null);
@@ -33,7 +42,9 @@ export default function MessagesView({ notify, navigate, onChanged, params }) {
         description={
           principal
             ? "Questions from parents come to you here. You can also follow teachers' conversations and how quickly they answer."
-            : "New messages are also sent to your email. The Principal can read conversations between parents and teachers."
+            : staff
+              ? "Talk with your colleagues, parents and the Principal. The Principal can read conversations with parents and between colleagues."
+              : "New messages are also sent to your email. The Principal can read conversations between parents and teachers."
         }
         actions={
           <>
@@ -50,21 +61,28 @@ export default function MessagesView({ notify, navigate, onChanged, params }) {
           </>
         }
       />
-      {principal && (
+      {staff && (
         <div className="page-tabs">
           <Segmented
             label="Show"
             value={tab}
             onChange={setTab}
             options={[
-              { value: "mine", label: "My messages" },
-              { value: "feedback", label: "Feedback" },
-              { value: "teachers", label: "Teachers' conversations" },
+              { value: "room", label: "Staff room", count: alerts.staff_room || null },
+              { value: "mine", label: "My messages", count: alerts.messages || null },
+              ...(principal
+                ? [
+                    { value: "feedback", label: "Feedback" },
+                    { value: "teachers", label: "Teachers' conversations" },
+                  ]
+                : []),
             ]}
           />
         </div>
       )}
-      {tab === "teachers" ? <Oversight onOpen={setOpen} /> : <MyThreads key={tab} onOpen={setOpen} feedbackOnly={tab === "feedback"} />}
+      {tab === "room" && <StaffRoom notify={notify} onRead={onChanged} />}
+      {tab === "teachers" && <Oversight onOpen={setOpen} />}
+      {(tab === "mine" || tab === "feedback") && <MyThreads key={tab} onOpen={setOpen} feedbackOnly={tab === "feedback"} />}
     </div>
   );
 }
@@ -100,13 +118,13 @@ function ThreadList({ threads, onOpen }) {
                 {t.unread && <span className="sr-only"> (new)</span>}
               </span>
               <span className="muted">
-                {t.starter.name} ({ROLE_LABELS[t.starter.role]}) to {t.to}
+                {t.kind === "colleague" ? "Between colleagues" : `${t.starter.name} (${ROLE_LABELS[t.starter.role]}) to ${t.to}`}
               </span>
               <span className="thread__preview">{t.preview}</span>
             </span>
             <span className="rows__end">
               <span className="muted">{formatDateTime(t.last_message_at)}</span>
-              {t.waiting_since ? <Pill tone="warning">Waiting for an answer</Pill> : <Pill tone="success">Answered</Pill>}
+              {t.kind === "colleague" ? null : t.waiting_since ? <Pill tone="warning">Waiting for an answer</Pill> : <Pill tone="success">Answered</Pill>}
             </span>
           </button>
         </li>
@@ -114,6 +132,8 @@ function ThreadList({ threads, onOpen }) {
     </ul>
   );
 }
+
+const COLLEAGUES = "between colleagues";
 
 function Oversight({ onOpen }) {
   const all = useResource(messagesApi.oversight, { interval: 30000 });
@@ -124,13 +144,13 @@ function Oversight({ onOpen }) {
   if (threads.length === 0) {
     return (
       <EmptyState icon={MessageCircle} title="No conversations yet">
-        Messages between parents and teachers appear here.
+        Messages between parents and teachers, and between teachers, appear here.
       </EmptyState>
     );
   }
   return (
     <>
-      <section className="panel section-gap" aria-labelledby="response-title">
+      {teachers.length > 0 && <section className="panel section-gap" aria-labelledby="response-title">
         <h2 id="response-title" className="panel__title">
           Response times
         </h2>
@@ -156,18 +176,19 @@ function Oversight({ onOpen }) {
             </li>
           ))}
         </ul>
-      </section>
-      <Field label="Conversations with" className="page-tabs page-tabs--field">
+      </section>}
+      <Field label="Conversations" className="page-tabs page-tabs--field">
         <select className="input" value={teacher} onChange={(e) => setTeacher(e.target.value)}>
-          <option value="">All teachers</option>
+          <option value="">All</option>
+          <option value={COLLEAGUES}>Between colleagues</option>
           {teachers.map((t) => (
             <option key={t.id} value={t.label}>
-              {t.label}
+              With {t.label}
             </option>
           ))}
         </select>
       </Field>
-      <ThreadList threads={threads.filter((t) => !teacher || t.to === teacher)} onOpen={onOpen} />
+      <ThreadList threads={threads.filter((t) => !teacher || (teacher === COLLEAGUES ? t.kind === "colleague" : t.kind !== "colleague" && t.to === teacher))} onOpen={onOpen} />
     </>
   );
 }
@@ -193,11 +214,13 @@ function Thread({ id, notify, onBack, onRead }) {
   if (thread.loading) return <LoadingState label="Opening…" />;
   if (!thread.data) return <ErrorState error={thread.error} onRetry={thread.reload} />;
   const t = thread.data;
+  const colleagues = t.kind === "colleague";
   return (
     <div className="page">
       <BackButton onClick={onBack} />
-      <PageHeader title={t.subject} description={`${t.starter.name} to ${t.to}`} />
+      <PageHeader title={t.subject} description={colleagues ? undefined : `${t.starter.name} to ${t.to}`} />
       <section className="panel" aria-label="Conversation">
+        {colleagues && t.can_reply && <p className="notice">Only you, {t.subject} and the Principal can read this conversation.</p>}
         <ol className="bubbles">
           {t.messages.map((m) => (
             <li key={m.id} className={cx("bubble", m.mine && "bubble--mine")}>
@@ -228,7 +251,7 @@ function Thread({ id, notify, onBack, onRead }) {
             )}
           </form>
         ) : (
-          <p className="notice">You're viewing this conversation as Principal. The parent and teacher don't see that you opened it.</p>
+          <p className="notice">You're viewing this conversation as Principal. {colleagues ? "They know that you can read it, but don't see that you opened it." : "The parent and teacher don't see that you opened it."}</p>
         )}
       </section>
     </div>
@@ -271,6 +294,13 @@ function Feedback({ notify, onBack, onSent }) {
   );
 }
 
+const option = (r) => (
+  <option key={r.id} value={r.id}>
+    {r.label}
+    {r.classes ? ` (${r.classes})` : ""}
+  </option>
+);
+
 function NewThread({ notify, onBack, onSent }) {
   const { user } = useAuth();
   const recipients = useResource(messagesApi.recipients, { interval: 0 });
@@ -278,16 +308,21 @@ function NewThread({ notify, onBack, onSent }) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const { run, busy } = useAction(notify);
+  const people = recipients.data ?? [];
+  const person = people.find((r) => String(r.id) === to);
+  const colleague = person?.kind === "colleague";
+  const colleagues = people.filter((r) => r.kind === "colleague");
+  const teachers = people.filter((r) => r.kind !== "colleague");
   const submit = async (e) => {
     e.preventDefault();
-    const target = to === "school" ? { kind: "school" } : { kind: "teacher", teacher_id: Number(to) };
-    const sent = await run("send", () => messagesApi.start({ ...target, subject: subject.trim(), body: body.trim() }), { success: "Message sent." });
+    const target = to === "school" ? { kind: "school" } : { kind: person.kind, teacher_id: person.id };
+    const sent = await run("send", () => messagesApi.start({ ...target, subject: colleague ? null : subject.trim(), body: body.trim() }), { success: "Message sent." });
     if (sent) onSent(sent.id);
   };
   return (
     <div className="page">
       <BackButton onClick={onBack} />
-      <PageHeader title="New message" description="Write to one teacher, or ask the Principal a question about the school." />
+      <PageHeader title="New message" description={user.role === "family" || isPrincipal(user) ? "Write to one teacher, or ask the Principal a question about the school." : "Write to a colleague, or ask the Principal a question."} />
       <form className="panel stack" onSubmit={submit}>
         <Field label="To">
           <select className="input" value={to} required onChange={(e) => setTo(e.target.value)}>
@@ -298,22 +333,22 @@ function NewThread({ notify, onBack, onSent }) {
             ) : (
               <option value="school">The Principal (school questions)</option>
             )}
-            {(recipients.data ?? []).map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-                {r.classes ? ` (${r.classes})` : ""}
-              </option>
-            ))}
+            {colleagues.length > 0 && teachers.length > 0 ? <optgroup label="Your children's teachers">{teachers.map(option)}</optgroup> : teachers.map(option)}
+            {colleagues.length > 0 && <optgroup label="Colleagues">{colleagues.map(option)}</optgroup>}
           </select>
         </Field>
-        <Field label="Subject">
-          <input className="input" value={subject} maxLength={120} required onChange={(e) => setSubject(e.target.value)} />
-        </Field>
+        {colleague ? (
+          <p className="muted">They get an email when you write. The Principal can read conversations between colleagues.</p>
+        ) : (
+          <Field label="Subject">
+            <input className="input" value={subject} maxLength={120} required onChange={(e) => setSubject(e.target.value)} />
+          </Field>
+        )}
         <Field label="Message">
           <textarea className="input" rows={6} maxLength={4000} value={body} required onChange={(e) => setBody(e.target.value)} />
         </Field>
         <div>
-          <ActionButton type="submit" className="btn btn--primary" busy={busy === "send"} disabled={!to || !subject.trim() || !body.trim()}>
+          <ActionButton type="submit" className="btn btn--primary" busy={busy === "send"} disabled={!to || (!colleague && !subject.trim()) || !body.trim()}>
             <Send size={16} aria-hidden="true" />
             Send
           </ActionButton>

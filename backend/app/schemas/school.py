@@ -163,7 +163,13 @@ class MonthTuitionOut(Schema):
     paid_cents: int
 
 
+class StudentCountOut(Schema):
+    approved: int  # children with an approved class, each counted once
+    waiting: int  # only waiting for approval so far
+
+
 class InsightsOut(Schema):
+    students: StudentCountOut
     attendance: list[DayAttendanceOut]
     classes: list[ClassSizeOut]
     follow_up: list[FollowUpOut]

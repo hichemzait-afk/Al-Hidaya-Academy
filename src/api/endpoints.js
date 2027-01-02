@@ -157,6 +157,17 @@ export const messagesApi = {
   oversight: () => request("/messages/oversight"),
 };
 
+// For teachers, management and the Principal.
+export const staffRoomApi = {
+  open: (before) => request("/staff-room", { query: { before } }),
+  post: (body) => post("/staff-room", { body }),
+  askSubstitute: (fields) => post("/staff-room/substitutes", fields),
+  cover: (id, on) => put(`/staff-room/${id}/cover`, { on }),
+  pin: (id, on) => put(`/staff-room/${id}/pin`, { on }),
+  remove: (id) => del(`/staff-room/${id}`),
+  summary: (on) => put("/me/staff-summary", { on }),
+};
+
 export const newsletterApi = {
   mine: () => request("/me/newsletters"),
   classes: (sunday) => request("/newsletters", { query: { sunday } }),
@@ -196,6 +207,7 @@ export const announcementsApi = {
 export const childrenAdminApi = {
   removals: () => request("/admin/removals"),
   decideRemoval: (studentId, approve) => post(`/admin/removals/${studentId}`, { approve }),
+  remove: (studentId) => del(`/admin/students/${studentId}`),
   unlinked: () => request("/admin/unlinked-students"),
   link: (studentId, family_id) => post(`/admin/students/${studentId}/link`, { family_id }),
 };

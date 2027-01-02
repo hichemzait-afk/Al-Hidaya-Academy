@@ -164,6 +164,7 @@ async def get_insights(user: AdminUser, session: SessionDep) -> InsightsOut:
     principal = user.role == Role.PRINCIPAL
     return InsightsOut.model_validate(
         {
+            "students": await insights.student_count(session),
             "attendance": await insights.attendance_by_day(session),
             "classes": await insights.class_sizes(session),
             "follow_up": await reports.follow_up(session),

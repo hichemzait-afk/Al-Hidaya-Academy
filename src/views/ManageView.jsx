@@ -70,6 +70,10 @@ export default function ManageView({ notify, navigate }) {
   const teachers = (usersRes.data ?? []).filter((u) => CAN_TEACH.includes(u.role) && u.is_active);
 
   const draftCount = classes.filter((c) => !c.published).length;
+  // Each child once, however many classes they're in.
+  const held = classes.flatMap((c) => c.roster);
+  const approved = new Set(held.filter((r) => r.status === "approved").map((r) => r.student_id));
+  const waitingOnly = new Set(held.map((r) => r.student_id).filter((id) => !approved.has(id)));
   const seatsHeld = classes.reduce((n, c) => n + c.seats_taken, 0);
   const pendingCount = classes.reduce((n, c) => n + c.roster.filter((r) => r.status === "pending").length, 0);
   const waitlistCount = classes.reduce((n, c) => n + c.waitlist_count, 0);
@@ -89,6 +93,7 @@ export default function ManageView({ notify, navigate }) {
       />
 
       <div className="stat-row">
+        <Stat value={approved.size} label={waitingOnly.size > 0 ? `Total students, and ${waitingOnly.size} more waiting for approval` : "Total students"} />
         <Stat value={classes.length} label="Classes on the sheet" />
         <Stat value={draftCount} label="Drafts (hidden)" />
         <Stat value={seatsHeld} label="Seats held" />

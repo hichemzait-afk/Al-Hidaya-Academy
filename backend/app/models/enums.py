@@ -115,6 +115,7 @@ class ItemKind(StrEnum):
 class ThreadKind(StrEnum):
     TEACHER = "teacher"  # to one teacher; the Principal can read it
     SCHOOL = "school"  # a question for the Principal
+    COLLEAGUE = "colleague"  # between two teachers or staff; the Principal can read it
 
 
 class CodePurpose(StrEnum):

@@ -27,7 +27,7 @@ class MessageThread(Base):
     kind: Mapped[ThreadKind] = mapped_column(db_enum(ThreadKind, "thread_kind"))
     subject: Mapped[str] = mapped_column(String(120))
     starter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    # Set for kind=teacher. School questions go to whoever is Principal.
+    # Set for kind=teacher and kind=colleague. School questions go to whoever is Principal.
     teacher_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_message_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -55,6 +55,35 @@ class ThreadRead(Base):
     thread_id: Mapped[int] = mapped_column(ForeignKey("message_threads.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     last_message_id: Mapped[int] = mapped_column(BigInteger)
+
+
+class StaffPost(Base):
+    """A message in the staff room, for teachers, management and the Principal. With a day it asks for a substitute."""
+
+    __tablename__ = "staff_posts"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    body: Mapped[str] = mapped_column(Text)
+    pinned: Mapped[bool] = mapped_column(server_default=text("false"))
+    day: Mapped[date | None]
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("classes.id", ondelete="SET NULL"))
+    class_name: Mapped[str | None] = mapped_column(String(200))  # with its period; stays when the class is deleted
+    covered_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("class_id", "day"),)
+
+
+class StaffRoomSeen(Base):
+    """How far someone has read the staff room, and whether they want the daily summary. No row = the defaults."""
+
+    __tablename__ = "staff_room_seen"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    last_post_id: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    emailed_post_id: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    summary: Mapped[bool] = mapped_column(server_default=text("true"))
 
 
 class Newsletter(Base):

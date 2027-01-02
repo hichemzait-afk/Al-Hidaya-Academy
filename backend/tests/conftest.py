@@ -35,7 +35,7 @@ TABLES = (
     "follow_up_settings, follow_ups_done, checklist_items, checklist_ticks, "
     "value_weeks, home_stars, teacher_thanks, portal_visits, portal_settings, enrollment_changes, "
     "school_info, announcements, student_safety, assistant_questions, school_answers, reminders_sent, newsletters, "
-    "thread_reads, thread_messages, "
+    "staff_posts, staff_room_seen, thread_reads, thread_messages, "
     "message_threads, point_redemptions, star_awards, teacher_comments, skill_entries, class_skills, payments, "
     "tuition_charges, family_plans, tuition_settings, "
     "year_archives, attendance_records, audit_events, outbox_emails, email_codes, sessions, waitlist_entries, "

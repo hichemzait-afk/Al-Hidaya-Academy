@@ -1083,6 +1083,92 @@
     "Reset all students empties the classes for the new year. It asks you first."
    ],
    "tip": "Do this once a year, after the last report cards."
+  },
+  {
+   "id": "staff-room",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Talking with colleagues",
+   "title": "Use the staff room",
+   "words": "staff room colleagues teachers group chat together talk everyone share idea pin",
+   "page": "messages?show=room",
+   "steps": [
+    "Open Messages, then Staff room.",
+    "Write at the bottom and press Send. All teachers, management and the Principal can read it. Parents can't.",
+    "The bin deletes your own message.",
+    "An evening email tells you what's new. You can turn it off at the top."
+   ],
+   "tip": "The Principal can pin a message to the top. Keep private matters about one child for a message to the Principal."
+  },
+  {
+   "id": "substitute",
+   "roles": [
+    "teacher",
+    "management",
+    "principal"
+   ],
+   "section": "Talking with colleagues",
+   "title": "Ask for a substitute, or cover a class",
+   "words": "substitute sub cover replace replacement away sick absent teacher travel can't come need sunday",
+   "page": "messages?show=room",
+   "steps": [
+    "Open Messages, then Staff room, and press I need a substitute.",
+    "Choose the class and the day, and add a note. Your colleagues get an email right away.",
+    "To help a colleague, press I can cover. The first one takes the class, and they are told by email."
+   ],
+   "tip": "The person covering doesn't get the class list in the app. The Principal or management can record that day's attendance."
+  },
+  {
+   "id": "write-colleague",
+   "roles": [
+    "teacher",
+    "management"
+   ],
+   "section": "Talking with colleagues",
+   "title": "Write to another teacher",
+   "words": "message write colleague teacher another private contact",
+   "page": "messages?show=mine",
+   "steps": [
+    "Open Messages, and press New message.",
+    "Choose the person under Colleagues, write, and press Send. They get an email.",
+    "You have one conversation with each colleague, under My messages. The Principal can read it."
+   ],
+   "tip": null
+  },
+  {
+   "id": "remove-child",
+   "roles": [
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "Remove a child from the school for good",
+   "words": "remove delete child student good forever old cleanup clean left without class account",
+   "page": "reports",
+   "steps": [
+    "Taking a student out of a class keeps the child on the parent's account.",
+    "To remove the child completely, open Reports, then Families.",
+    "Open Children who aren't in any class, and press Remove beside the name. It asks you first."
+   ],
+   "tip": "Attendance, stars and progress are deleted too, and can't be brought back. Payments stay."
+  },
+  {
+   "id": "total-students",
+   "roles": [
+    "management",
+    "principal"
+   ],
+   "section": "Classes and students",
+   "title": "See how many students there are",
+   "words": "total number count how many students children enrolled",
+   "page": "manage",
+   "steps": [
+    "Open All classes. Total students is at the top, and on Home too.",
+    "Each child counts once, even in two classes. Children waiting for approval are shown apart."
+   ],
+   "tip": null
   }
  ]
 }

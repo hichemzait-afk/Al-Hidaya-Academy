@@ -8,6 +8,8 @@ from app.models.communication import (
     ReminderSent,
     SchoolAnswer,
     SchoolInfo,
+    StaffPost,
+    StaffRoomSeen,
     ThreadMessage,
     ThreadRead,
 )
@@ -80,6 +82,8 @@ redemptions_t = PointRedemption.__table__
 threads_t = MessageThread.__table__
 messages_t = ThreadMessage.__table__
 thread_reads_t = ThreadRead.__table__
+staff_posts_t = StaffPost.__table__
+staff_seen_t = StaffRoomSeen.__table__
 newsletters_t = Newsletter.__table__
 reminders_sent_t = ReminderSent.__table__
 answers_t = SchoolAnswer.__table__
@@ -140,6 +144,8 @@ __all__ = [
     "SheetItem",
     "SheetSignup",
     "SkillEntry",
+    "StaffPost",
+    "StaffRoomSeen",
     "StarAward",
     "Student",
     "StudentPlan",
@@ -199,6 +205,8 @@ __all__ = [
     "sheet_signups_t",
     "skill_entries_t",
     "skills_t",
+    "staff_posts_t",
+    "staff_seen_t",
     "stars_t",
     "student_plans_t",
     "students_t",

@@ -6,8 +6,8 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
-from app.models import attendance_t, charges_t, classes_t, payments_t, users_t
-from app.models.enums import AttendanceStatus
+from app.models import attendance_t, charges_t, classes_t, enrollments_t, payments_t, users_t
+from app.models.enums import ACTIVE_STATUSES, AttendanceStatus, EnrollmentStatus
 from app.services.queries.common import seat_counts, teacher_ref
 
 LAST_DAYS = 10
@@ -25,6 +25,19 @@ async def attendance_by_day(session: AsyncSession) -> list[dict]:
         .limit(LAST_DAYS)
     )
     return [dict(r) for r in reversed((await session.execute(stmt)).mappings().all())]
+
+
+async def student_count(session: AsyncSession) -> dict:
+    """Each child once, however many classes they're in: approved somewhere, or only waiting for approval."""
+    e = enrollments_t.c
+    held = (
+        select(func.bool_or(e.status == EnrollmentStatus.APPROVED).label("approved"))
+        .where(e.status.in_(ACTIVE_STATUSES))
+        .group_by(e.student_id)
+        .subquery()
+    )
+    row = (await session.execute(select(func.count().filter(held.c.approved), func.count()).select_from(held))).one()
+    return {"approved": row[0], "waiting": row[1] - row[0]}
 
 
 async def class_sizes(session: AsyncSession) -> list[dict]:

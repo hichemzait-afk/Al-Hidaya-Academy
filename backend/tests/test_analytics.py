@@ -141,18 +141,38 @@ async def test_families_who_are_not_set_up(app, at):  # noqa: F811
     async with await f.login(app, principal) as c:
         body = {"email": "new@example.com", "first_name": "New", "last_name": "Parent", "role": "family"}
         assert (await c.post(f"{V1}/admin/users", json=body)).is_success
-    await f.create_child()
+    _, kid = await f.create_child()
     async with await f.login(app, parent) as c:
         body = {"kind": "school", "subject": "Feedback: This app", "body": "Nice"}
         thread = (await c.post(f"{V1}/messages", json=body)).json()["id"]
     got = (await analytics(app, principal))["families"]
     assert got["not_signed_up"] == ["New Parent (new@example.com)"]
     assert got["no_child"] == [f"{parent.first_name} {parent.last_name} ({parent.email})"]
-    assert len(got["no_class"]) == 1 and got["parents"] == 3
+    (left,) = got["no_class"]
+    assert (left["id"], left["records"], left["waiting"]) == (kid, False, False) and got["parents"] == 3
     assert got["feedback"] == [{"topic": "This app", "count": 1, "waiting": 1}]
     async with await f.login(app, principal) as c:
         assert (await c.post(f"{V1}/messages/{thread}/replies", json={"body": "Thank you"})).is_success
     assert (await analytics(app, principal))["families"]["feedback"][0]["waiting"] == 0
+    async with await f.login(app, principal) as c:
+        assert (await c.delete(f"{V1}/admin/students/{kid}")).status_code == 204
+    assert (await analytics(app, principal))["families"]["no_class"] == []
+
+
+async def test_a_child_taken_out_of_class_says_what_removing_deletes(app, at):  # noqa: F811
+    at(2026, 10, 5)
+    principal, teacher = await f.create_user(Role.PRINCIPAL), await f.create_user(Role.TEACHER)
+    cls, (fam, kid) = await f.create_class(teacher=teacher), await f.create_child()
+    enrollment = await f.sign_up(fam, kid, cls)
+    async with await f.login(app, principal) as c:
+        await c.post(f"{V1}/admin/enrollments/{enrollment}/approve")
+        body = {"marks": [{"student_id": kid, "status": "on_time"}]}
+        assert (await c.put(f"{V1}/attendance/classes/{cls}/days/2026-10-04", json=body)).is_success
+        assert (await c.delete(f"{V1}/admin/enrollments/{enrollment}")).is_success
+        (left,) = (await c.get(f"{V1}/admin/analytics")).json()["families"]["no_class"]
+        assert left["records"] and left["parent"] == fam.email
+        assert (await c.delete(f"{V1}/admin/students/{kid}")).status_code == 204
+        assert (await c.get(f"{V1}/admin/analytics")).json()["families"]["no_class"] == []
 
 
 async def test_the_report_card_has_a_section_for_every_class(app):

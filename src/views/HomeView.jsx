@@ -101,7 +101,8 @@ function LatestAnnouncement({ navigate, hideEmpty }) {
 
 const behindText = (n) => (n === 1 ? "1 family is behind on tuition" : `${n} families are behind on tuition`);
 
-const unreadTask = (alerts) => ({ show: alerts.messages > 0, icon: MessageCircle, text: plural(alerts.messages, "conversation") + " with new messages", to: "messages" });
+const unreadTask = (alerts) => ({ show: alerts.messages > 0, icon: MessageCircle, text: plural(alerts.messages, "conversation") + " with new messages", to: "messages?show=mine" });
+const staffRoomTask = (alerts) => ({ show: alerts.staff_room > 0, icon: Users, text: `${plural(alerts.staff_room ?? 0, "new message")} in the staff room`, to: "messages?show=room" });
 
 function useClassesOn(day) {
   return useResource(
@@ -187,6 +188,7 @@ function AdminHome({ user, navigate, alerts, notify }) {
     { show: alerts.overdue > 0, icon: CreditCard, text: behindText(alerts.overdue), to: "payments", urgent: true },
     { show: alerts.payment_notices > 0, icon: CreditCard, text: `${plural(alerts.payment_notices ?? 0, "payment")} to confirm`, detail: "Parents say they sent them.", to: "payments" },
     unreadTask(alerts),
+    staffRoomTask(alerts),
     { show: alerts.timesheets > 0, icon: Clock, text: `${plural(alerts.timesheets ?? 0, "month")} of teacher hours without a payment`, to: "teacher-hours" },
     { show: waiting > 0, icon: MessageCircle, text: `${plural(waiting, "parent message")} waiting for a teacher's answer`, to: "messages?show=teachers" },
     { show: unlinked.data?.length > 0, icon: UserPlus, text: `${plural(unlinked.data?.length ?? 0, "child", "ren")} without a parent account`, to: "people" },
@@ -289,6 +291,7 @@ function TeacherHome({ navigate, alerts, notify }) {
   const tasks = [
     { show: alerts.newsletters > 0, icon: Newspaper, text: `${plural(alerts.newsletters ?? 0, "newsletter")} to write`, detail: "Families get it by email on Tuesday morning.", to: "newsletter" },
     unreadTask(alerts),
+    staffRoomTask(alerts),
   ];
   return (
     <div className="home-grid">

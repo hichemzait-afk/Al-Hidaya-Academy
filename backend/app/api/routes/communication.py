@@ -30,16 +30,20 @@ from app.schemas.communication import (
     RecipientOut,
     RemovedOut,
     ReplyIn,
+    StaffRoomOut,
+    SubstituteIn,
+    Switch,
     ThreadDetailOut,
     ThreadIn,
     ThreadOut,
 )
 from app.services import assistant, guide
 from app.services.engine import messages as engine
+from app.services.engine import staff_room as staff_engine
 from app.services.engine.newsletter import last_sunday, save_newsletter
 from app.services.engine.tuition import days_before
 from app.services.engine.tx import engine_tx
-from app.services.queries import messages, timesheets, tuition
+from app.services.queries import messages, staff_room, timesheets, tuition
 from app.services.queries.newsletter import family_newsletters, newsletter_status
 from app.services.queries.school import removal_requests
 
@@ -90,6 +94,51 @@ async def settle(thread_id: int, user: CurrentUser) -> None:
     """The last messages need no answer, such as a "Thank you!"."""
     async with engine_tx() as tx:
         await engine.settle(tx, actor(user), thread_id)
+
+
+# ---------------------------------------------------------------- staff room
+
+
+@router.get("/staff-room")
+async def get_staff_room(user: CanTeachUser, session: SessionDep, before: int | None = None) -> StaffRoomOut:
+    return StaffRoomOut.model_validate(await staff_room.room(session, user, before))
+
+
+@router.post("/staff-room", status_code=status.HTTP_201_CREATED)
+async def post_in_staff_room(body: ReplyIn, user: CanTeachUser) -> CreatedOut:
+    async with engine_tx() as tx:
+        return CreatedOut(id=await staff_engine.post(tx, actor(user), body.body))
+
+
+@router.post("/staff-room/substitutes", status_code=status.HTTP_201_CREATED)
+async def ask_for_substitute(body: SubstituteIn, user: CanTeachUser) -> CreatedOut:
+    async with engine_tx() as tx:
+        post_id = await staff_engine.ask_for_substitute(tx, actor(user), body.class_id, body.day, body.body)
+        return CreatedOut(id=post_id)
+
+
+@router.put("/staff-room/{post_id}/cover", status_code=status.HTTP_204_NO_CONTENT)
+async def cover_class(post_id: int, body: Switch, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await staff_engine.cover(tx, actor(user), post_id, body.on)
+
+
+@router.put("/staff-room/{post_id}/pin", status_code=status.HTTP_204_NO_CONTENT)
+async def pin_post(post_id: int, body: Switch, user: PrincipalUser) -> None:
+    async with engine_tx() as tx:
+        await staff_engine.pin(tx, actor(user), post_id, body.on)
+
+
+@router.delete("/staff-room/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_post(post_id: int, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await staff_engine.remove(tx, actor(user), post_id)
+
+
+@router.put("/me/staff-summary", status_code=status.HTTP_204_NO_CONTENT)
+async def put_staff_summary(body: Switch, user: CanTeachUser) -> None:
+    async with engine_tx() as tx:
+        await staff_engine.set_summary(tx, actor(user), body.on)
 
 
 # ---------------------------------------------------------------- newsletter
@@ -231,6 +280,7 @@ async def my_alerts(user: CurrentUser, session: SessionDep) -> AlertsOut:
         missing = sum(r["missing"] for r in rows)
     return AlertsOut(
         messages=await messages.unread_count(session, user),
+        staff_room=await staff_room.unread(session, user),
         payments=owed,
         newsletters=missing,
         overdue=await tuition.overdue_families(session) if user.role == Role.PRINCIPAL else 0,

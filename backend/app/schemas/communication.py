@@ -14,12 +14,13 @@ class RecipientOut(Schema):
     id: int
     label: str
     classes: str
+    kind: ThreadKind  # what to send as `kind` when writing to them
 
 
 class ThreadIn(Schema):
     kind: ThreadKind
     teacher_id: int | None = None
-    subject: Subject
+    subject: Subject | None = None  # not between colleagues
     body: Body
 
 
@@ -80,6 +81,53 @@ class TeacherResponseOut(Schema):
 class OversightOut(Schema):
     teachers: list[TeacherResponseOut]
     threads: list[OversightThreadOut]
+
+
+class SubstituteOut(Schema):
+    day: date
+    class_name: str
+    covered_by: str | None
+    covering: bool  # by you
+    can_cover: bool
+    can_undo: bool
+    past: bool
+
+
+class StaffPostOut(Schema):
+    id: int
+    author: str
+    mine: bool
+    body: str
+    pinned: bool
+    created_at: datetime
+    substitute: SubstituteOut | None
+    can_remove: bool
+
+
+class ClassChoice(Schema):
+    id: int
+    name: str
+    period: Period
+
+
+class StaffRoomOut(Schema):
+    posts: list[StaffPostOut]  # oldest first
+    more: bool  # there are older ones
+    pinned: list[StaffPostOut]
+    read_to: int  # the last message this person had seen before
+    summary: bool  # wants the evening email
+    can_pin: bool
+    classes: list[ClassChoice]  # that this person can ask a substitute for
+
+
+class SubstituteIn(Schema):
+    class_id: int
+    day: date
+    body: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+
+
+class Switch(Schema):
+    on: bool
 
 
 class NewsletterIn(Schema):
@@ -194,6 +242,7 @@ class AlertsOut(Schema):
     """Counts for the badges in the menu."""
 
     messages: int
+    staff_room: int  # new messages there (teachers and staff only)
     payments: int
     newsletters: int
     overdue: int  # families behind on tuition (Principal only)
